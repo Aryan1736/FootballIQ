@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import EmptyState from "../components/EmptyState";
 import FavoriteButton from "../components/FavoriteButton";
 import useFavorites from "../hooks/useFavorites";
-import { getPlayerDetails } from "../services/footballService";
+import { getCachedPlayerDetails, getPlayerDetails } from "../services/footballService";
 
 function PlayerPage() {
     const { id } = useParams();
@@ -12,39 +12,60 @@ function PlayerPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [favoriteSaving, setFavoriteSaving] = useState(false);
+    const [reloadKey, setReloadKey] = useState(0);
     const { playerIds, togglePlayerFavorite } = useFavorites();
     const playerId = Number(id);
     const isFavorite = playerIds.has(playerId);
 
     useEffect(() => {
         let cancelled = false;
+        const controller = new AbortController();
 
         Promise.resolve()
             .then(() => {
+                if (cancelled) {
+                    return null;
+                }
+
+                const forceRefresh = reloadKey > 0;
+                if (!forceRefresh) {
+                    const cached = getCachedPlayerDetails(id);
+                    if (cached !== null) {
+                        setPlayer(cached);
+                        setError("");
+                        setLoading(false);
+                        return null;
+                    }
+                }
+
                 setLoading(true);
                 setError("");
-                return getPlayerDetails(id);
+                return getPlayerDetails(id, { signal: controller.signal, forceRefresh });
             })
             .then((response) => {
-                if (!cancelled) {
+                if (!cancelled && response) {
                     setPlayer(response.data);
                 }
             })
-            .catch(() => {
+            .catch((err) => {
+                if (err?.name === "CanceledError" || err?.code === "ERR_CANCELED") {
+                    return;
+                }
                 if (!cancelled) {
                     setError("Could not load player details from the backend.");
                 }
             })
             .finally(() => {
-                if (!cancelled) {
+                if (!cancelled && !controller.signal.aborted) {
                     setLoading(false);
                 }
             });
 
         return () => {
             cancelled = true;
+            controller.abort();
         };
-    }, [id]);
+    }, [id, reloadKey]);
 
     if (loading) {
         return (
@@ -64,7 +85,11 @@ function PlayerPage() {
         return (
             <div className="min-h-screen bg-[#050608] p-6 text-white">
                 <div className="mx-auto max-w-4xl">
-                    <EmptyState title="Player unavailable" message={error} />
+                    <EmptyState
+                        title="Player unavailable"
+                        message={error}
+                        onRetry={() => setReloadKey((k) => k + 1)}
+                    />
                 </div>
             </div>
         );

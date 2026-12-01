@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { getFinishedMatches, getMatches } from "../services/footballService";
+import {
+    getCachedFinishedMatches,
+    getCachedMatches,
+    getFinishedMatches,
+    getMatches
+} from "../services/footballService";
 import AppShell from "../components/AppShell";
 import EmptyState from "../components/EmptyState";
 import MatchCard from "../components/MatchCard";
@@ -13,40 +18,62 @@ function MatchesPage() {
     const [matches, setMatches] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [reloadKey, setReloadKey] = useState(0);
     const selectedLeague = getLeague(league);
 
     useEffect(() => {
         let cancelled = false;
+        const controller = new AbortController();
         localStorage.setItem("league", league);
 
         const fetchMatches = showResults ? getFinishedMatches : getMatches;
+        const peekMatches = showResults ? getCachedFinishedMatches : getCachedMatches;
 
         Promise.resolve()
             .then(() => {
+                if (cancelled) {
+                    return null;
+                }
+
+                const forceRefresh = reloadKey > 0;
+                if (!forceRefresh) {
+                    const cached = peekMatches(league);
+                    if (cached !== null) {
+                        setMatches(cached);
+                        setError("");
+                        setLoading(false);
+                        return null;
+                    }
+                }
+
                 setLoading(true);
                 setError("");
-                return fetchMatches(league);
+                return fetchMatches(league, { signal: controller.signal, forceRefresh });
             })
             .then((response) => {
-                if (!cancelled) {
+                if (!cancelled && response) {
                     setMatches(response.data);
                 }
             })
-            .catch(() => {
+            .catch((err) => {
+                if (err?.name === "CanceledError" || err?.code === "ERR_CANCELED") {
+                    return;
+                }
                 if (!cancelled) {
                     setError("Could not load match data from the backend.");
                 }
             })
             .finally(() => {
-                if (!cancelled) {
+                if (!cancelled && !controller.signal.aborted) {
                     setLoading(false);
                 }
             });
 
         return () => {
             cancelled = true;
+            controller.abort();
         };
-    }, [league, showResults]);
+    }, [league, showResults, reloadKey]);
 
     const groupedMatches = matches.reduce((groups, match) => {
         const date = new Date(match.matchDate).toLocaleDateString("en-US", {
@@ -109,7 +136,13 @@ function MatchesPage() {
                 </div>
             )}
 
-            {!loading && error && <EmptyState title="Matches unavailable" message={error} />}
+            {!loading && error && (
+                <EmptyState
+                    title="Matches unavailable"
+                    message={error}
+                    onRetry={() => setReloadKey((k) => k + 1)}
+                />
+            )}
 
             {!loading && !error && matches.length === 0 && (
                 <EmptyState

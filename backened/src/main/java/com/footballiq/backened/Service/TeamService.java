@@ -1,226 +1,93 @@
 package com.footballiq.backened.Service;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
-import org.springframework.http.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.stereotype.Service;
 
-import java.util.HashMap;
+import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class TeamService {
 
-    @Value("${football.api.key}")
-    private String apiKey;
-
-    private final String BASE_URL = "https://api.football-data.org/v4";
+    private static final Duration TEAM_DETAILS_REDIS_TTL = Duration.ofHours(6);
 
     private final SearchService searchService;
     private final RedisCacheService redisCacheService;
+    private final FootballApiClient footballApiClient;
+
+    private final Map<Integer, String> teamCache = new ConcurrentHashMap<>();
+    private final Map<Integer, Long> teamCacheTime = new ConcurrentHashMap<>();
 
     public TeamService(
             SearchService searchService,
-            RedisCacheService redisCacheService
+            RedisCacheService redisCacheService,
+            FootballApiClient footballApiClient
     ) {
         this.searchService = searchService;
         this.redisCacheService = redisCacheService;
+        this.footballApiClient = footballApiClient;
     }
 
-
-    private final Map<Integer,
-            String>
-            teamCache =
-            new HashMap<>();
-
-    private final Map<Integer,
-                Long>
-            teamCacheTime =
-            new HashMap<>();
-
-
     public String getTeamDetails(int id) {
-
-
-
-        if(teamCache.containsKey(id)
-
-                &&
-
-                System.currentTimeMillis()
-                        -
-                        teamCacheTime.get(id)
-                        < 300000) {
-
-            try {
-
-                ObjectMapper mapper =
-                        new ObjectMapper();
-
-                JsonNode root =
-                        mapper.readTree(
-                                teamCache.get(id)
-                        );
-
-                JsonNode squad =
-                        root.path("squad");
-
-                for(JsonNode player
-                        : squad) {
-
-                    searchService
-                            .registerPlayer(
-
-                                    player.path("id")
-                                            .asInt(),
-
-                                    player.path("name")
-                                            .asText()
-                            );
-                }
-
-            } catch(Exception e) {
-
-                e.printStackTrace();
-            }
-
-            return teamCache.get(id);
+        Long cachedAt = teamCacheTime.get(id);
+        String cachedBody = teamCache.get(id);
+        if (cachedBody != null && cachedAt != null && System.currentTimeMillis() - cachedAt < 300000) {
+            registerSquadPlayers(cachedBody);
+            return cachedBody;
         }
 
-        String redisKey =
-                "footballiq:team:"
-                        + id
-                        + ":details";
+        String redisKey = "footballiq:team:" + id + ":details";
+        Optional<String> redisTeam = redisCacheService.get(redisKey, String.class);
 
-        java.util.Optional<String> redisTeam =
-                redisCacheService.get(
-                        redisKey,
-                        String.class
-                );
-
-        if(redisTeam.isPresent()) {
-
-            teamCache.put(
-                    id,
-                    redisTeam.get()
-            );
-
-            teamCacheTime.put(
-                    id,
-                    System.currentTimeMillis()
-            );
-
-            return redisTeam.get();
+        if (redisTeam.isPresent()) {
+            String body = redisTeam.get();
+            teamCache.put(id, body);
+            teamCacheTime.put(id, System.currentTimeMillis());
+            registerSquadPlayers(body);
+            return body;
         }
 
-        RestTemplate restTemplate = new RestTemplate();
+        String body = footballApiClient.get("/teams/" + id);
+        registerSquadPlayers(body);
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Auth-Token", apiKey);
+        teamCache.put(id, body);
+        teamCacheTime.put(id, System.currentTimeMillis());
+        redisCacheService.set(redisKey, body, TEAM_DETAILS_REDIS_TTL);
 
-        HttpEntity<String> entity = new HttpEntity<>(headers);
-
-        String url = BASE_URL + "/teams/" + id;
-
-        ResponseEntity<String> response = restTemplate.exchange(
-                url,
-                HttpMethod.GET,
-                entity,
-                String.class
-        );
-
-        try {
-
-            ObjectMapper mapper =
-                    new ObjectMapper();
-
-            JsonNode root =
-                    mapper.readTree(
-                            response.getBody()
-                    );
-
-            JsonNode squad =
-                    root.path("squad");
-
-            for(JsonNode player
-                    : squad) {
-
-                searchService
-                        .registerPlayer(
-
-                                player.path("id")
-                                        .asInt(),
-
-                                player.path("name")
-                                        .asText()
-                        );
-            }
-
-        } catch(Exception e) {
-
-            e.printStackTrace();
-        }
-
-        teamCache.put(
-                id,
-                response.getBody()
-        );
-
-        teamCacheTime.put(
-                id,
-                System.currentTimeMillis()
-        );
-
-        redisCacheService.set(
-                redisKey,
-                response.getBody()
-        );
-
-        return response.getBody();
+        return body;
     }
 
     public String getTeamMatches(int id) {
+        String redisKey = "footballiq:team:" + id + ":matches";
+        Optional<String> redisTeamMatches = redisCacheService.get(redisKey, String.class);
 
-        String redisKey =
-                "footballiq:team:"
-                        + id
-                        + ":matches";
-
-        java.util.Optional<String> redisTeamMatches =
-                redisCacheService.get(
-                        redisKey,
-                        String.class
-                );
-
-        if(redisTeamMatches.isPresent()) {
+        if (redisTeamMatches.isPresent()) {
             return redisTeamMatches.get();
         }
 
-        RestTemplate restTemplate = new RestTemplate();
+        String body = footballApiClient.get("/teams/" + id + "/matches?limit=5");
+        redisCacheService.set(redisKey, body);
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Auth-Token", apiKey);
-
-        HttpEntity<String> entity = new HttpEntity<>(headers);
-
-        String url = BASE_URL + "/teams/" + id + "/matches?limit=5";
-
-        ResponseEntity<String> response = restTemplate.exchange(
-                url,
-                HttpMethod.GET,
-                entity,
-                String.class
-        );
-
-        redisCacheService.set(
-                redisKey,
-                response.getBody()
-        );
-
-        return response.getBody();
+        return body;
     }
 
+    private void registerSquadPlayers(String body) {
+        try {
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(body);
+            JsonNode squad = root.path("squad");
 
+            for (JsonNode player : squad) {
+                searchService.registerPlayer(
+                        player.path("id").asInt(),
+                        player.path("name").asText()
+                );
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
 }

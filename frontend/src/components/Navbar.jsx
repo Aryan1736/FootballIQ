@@ -1,8 +1,10 @@
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { searchEntities } from "../services/footballService";
 import { LEAGUES, getLeague } from "../lib/leagues";
 import { useAuth } from "../context/useAuth";
+
+const SEARCH_DEBOUNCE_MS = 350;
 
 function Navbar({ league, setLeague }) {
     const [query, setQuery] = useState("");
@@ -20,25 +22,51 @@ function Navbar({ league, setLeague }) {
                 : "text-zinc-300 hover:bg-white/10 hover:text-white"
         ].join(" ");
 
+    useEffect(() => {
+        const trimmedQuery = query.trim();
+
+        if (trimmedQuery.length < 2) {
+            return undefined;
+        }
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => {
+            setSearching(true);
+
+            searchEntities(trimmedQuery, { signal: controller.signal })
+                .then((response) => {
+                    if (!controller.signal.aborted) {
+                        setResults(response.data.slice(0, 8));
+                    }
+                })
+                .catch((error) => {
+                    if (error?.name === "CanceledError" || error?.code === "ERR_CANCELED") {
+                        return;
+                    }
+                    if (!controller.signal.aborted) {
+                        setResults([]);
+                    }
+                })
+                .finally(() => {
+                    if (!controller.signal.aborted) {
+                        setSearching(false);
+                    }
+                });
+        }, SEARCH_DEBOUNCE_MS);
+
+        return () => {
+            clearTimeout(timeoutId);
+            controller.abort();
+        };
+    }, [query]);
+
     const handleSearch = (value) => {
         setQuery(value);
 
         if (value.trim().length < 2) {
             setResults([]);
-            return;
+            setSearching(false);
         }
-
-        setSearching(true);
-        searchEntities(value)
-            .then((response) => {
-                setResults(response.data.slice(0, 8));
-            })
-            .catch(() => {
-                setResults([]);
-            })
-            .finally(() => {
-                setSearching(false);
-            });
     };
 
     const openResult = (item) => {

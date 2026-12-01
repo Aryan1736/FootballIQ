@@ -1,934 +1,361 @@
 package com.footballiq.backened.Service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.footballiq.backened.DTO.MatchDTO;
 import com.footballiq.backened.DTO.StandingDTO;
 import com.footballiq.backened.DTO.TeamMatchDTO;
 import com.footballiq.backened.DTO.TopScorerDTO;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class FootballService {
 
-    @Value("${football.api.key}")
-    private String apiKey;
+    private static final Duration UPCOMING_MATCHES_REDIS_TTL = Duration.ofMinutes(15);
 
-    // Standings
+    private final Map<String, List<StandingDTO>> standingsCache = new ConcurrentHashMap<>();
+    private final Map<String, Long> standingsCacheTime = new ConcurrentHashMap<>();
 
-    private Map<String, List<StandingDTO>> standingsCache =
-            new HashMap<>();
+    private final Map<String, List<MatchDTO>> matchesCache = new ConcurrentHashMap<>();
+    private final Map<String, Long> matchesCacheTime = new ConcurrentHashMap<>();
 
-    private Map<String, Long> standingsCacheTime =
-            new HashMap<>();
+    private final Map<Integer, List<TeamMatchDTO>> teamPreviousMatchesCache = new ConcurrentHashMap<>();
+    private final Map<Integer, Long> teamPreviousMatchesCacheTime = new ConcurrentHashMap<>();
+
+    private final Map<String, List<MatchDTO>> finishedMatchesCache = new ConcurrentHashMap<>();
+    private final Map<String, Long> finishedMatchesCacheTime = new ConcurrentHashMap<>();
+
+    private final Map<String, List<TopScorerDTO>> scorersCache = new ConcurrentHashMap<>();
+    private final Map<String, Long> scorersCacheTime = new ConcurrentHashMap<>();
 
     private final SearchService searchService;
     private final RedisCacheService redisCacheService;
-
+    private final FootballApiClient footballApiClient;
 
     public FootballService(
             SearchService searchService,
-            RedisCacheService redisCacheService
+            RedisCacheService redisCacheService,
+            FootballApiClient footballApiClient
     ) {
         this.searchService = searchService;
         this.redisCacheService = redisCacheService;
+        this.footballApiClient = footballApiClient;
     }
 
-    public List<StandingDTO> getStandings(String leagueCode){
-
-        if (standingsCache.containsKey(leagueCode) &&
-
-                System.currentTimeMillis()
-                        - standingsCacheTime.get(leagueCode) < 300000) {
-
-            return standingsCache.get(leagueCode);
+    public List<StandingDTO> getStandings(String leagueCode) {
+        Long cachedAt = standingsCacheTime.get(leagueCode);
+        List<StandingDTO> cached = standingsCache.get(leagueCode);
+        if (cached != null && cachedAt != null && System.currentTimeMillis() - cachedAt < 300000) {
+            return cached;
         }
 
-        String redisKey =
-                "footballiq:standings:"
-                        + leagueCode;
+        String redisKey = "footballiq:standings:" + leagueCode;
+        Optional<List<StandingDTO>> redisStandings = redisCacheService.get(
+                redisKey,
+                new TypeReference<List<StandingDTO>>() {}
+        );
 
-        Optional<List<StandingDTO>> redisStandings =
-                redisCacheService.get(
-                        redisKey,
-                        new TypeReference<List<StandingDTO>>() {}
-                );
-
-        if(redisStandings.isPresent()) {
-
-            standingsCache.put(
-                    leagueCode,
-                    redisStandings.get()
-            );
-
-            standingsCacheTime.put(
-                    leagueCode,
-                    System.currentTimeMillis()
-            );
-
+        if (redisStandings.isPresent()) {
+            standingsCache.put(leagueCode, redisStandings.get());
+            standingsCacheTime.put(leagueCode, System.currentTimeMillis());
             return redisStandings.get();
         }
 
+        String body = footballApiClient.get("/competitions/" + leagueCode + "/standings");
+
         try {
-
-            String standings_url =
-                    "https://api.football-data.org/v4/competitions/"
-                            + leagueCode +
-                            "/standings";
-
-            RestTemplate restTemplate = new RestTemplate();
-
-            HttpHeaders headers = new HttpHeaders();
-
-            headers.set("X-Auth-Token", apiKey);
-
-            HttpEntity<String> entity =
-                    new HttpEntity<>(headers);
-
-            ResponseEntity<String> response =
-                    restTemplate.exchange(
-                            standings_url,
-                            HttpMethod.GET,
-                            entity,
-                            String.class
-                    );
-
-            List<StandingDTO> standingsList =
-                    new ArrayList<>();
-
+            List<StandingDTO> standingsList = new ArrayList<>();
             ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(body);
+            JsonNode standingsNode = root.path("standings");
 
-            JsonNode root =
-                    mapper.readTree(response.getBody());
-
-            JsonNode standingsNode =
-                    root.path("standings");
-
-            if(standingsNode.isEmpty()) {
+            if (standingsNode.isEmpty()) {
                 return standingsList;
             }
 
-            JsonNode table =
-                    standingsNode
-                            .get(0)
-                            .path("table");
-
-            for(JsonNode team : table) {
-
-                int id = team.path("team")
-                        .path("id")
-                        .asInt();
-
-                int position =
-                        team.path("position").asInt();
-
-                String teamName =
-                        team.path("team")
-                                .path("name")
-                                .asText();
-
-                int points =
-                        team.path("points").asInt();
-
-                String logo =
-                        team.path("team")
-                                .path("crest")
-                                .asText();
-
-                int won =
-                        team.path("won").asInt();
-
-                int draw =
-                        team.path("draw").asInt();
-
-                int lost =
-                        team.path("lost").asInt();
-
-                int goalsFor =
-                        team.path("goalsFor").asInt();
-
-                int goalsAgainst =
-                        team.path("goalsAgainst").asInt();
-
-                int goalDifference =
-                        team.path("goalDifference").asInt();
-
-                int playedGames =
-                        team.path("playedGames").asInt();
-
-                standingsList.add(
-                        new StandingDTO(
-                                id,
-                                position,
-                                teamName,
-                                points,
-                                logo,
-                                won,
-                                draw,
-                                lost,
-                                goalsFor,
-                                goalsAgainst,
-                                goalDifference,
-                                playedGames
-                        )
-                );
+            JsonNode table = standingsNode.get(0).path("table");
+            for (JsonNode team : table) {
+                standingsList.add(new StandingDTO(
+                        team.path("team").path("id").asInt(),
+                        team.path("position").asInt(),
+                        team.path("team").path("name").asText(),
+                        team.path("points").asInt(),
+                        team.path("team").path("crest").asText(),
+                        team.path("won").asInt(),
+                        team.path("draw").asInt(),
+                        team.path("lost").asInt(),
+                        team.path("goalsFor").asInt(),
+                        team.path("goalsAgainst").asInt(),
+                        team.path("goalDifference").asInt(),
+                        team.path("playedGames").asInt()
+                ));
             }
 
-            standingsCache.put(
-                    leagueCode,
-                    standingsList
-            );
-
-            standingsCacheTime.put(
-                    leagueCode,
-                    System.currentTimeMillis()
-            );
-
-            redisCacheService.set(
-                    redisKey,
-                    standingsList
-            );
+            standingsCache.put(leagueCode, standingsList);
+            standingsCacheTime.put(leagueCode, System.currentTimeMillis());
+            redisCacheService.set(redisKey, standingsList);
 
             return standingsList;
-
         } catch (Exception e) {
-
             System.out.println(e.getMessage());
-
             return new ArrayList<>();
         }
     }
 
-    // Matches
-
-    private Map<String, List<MatchDTO>> matchesCache =
-            new HashMap<>();
-
-    private Map<String, Long> matchesCacheTime =
-            new HashMap<>();
-
     public List<MatchDTO> getMatches(String leagueCode) {
-
-        if(matchesCache.containsKey(leagueCode) &&
-
-                System.currentTimeMillis()
-                        - matchesCacheTime.get(leagueCode) < 300000) {
-
-            return matchesCache.get(leagueCode);
+        Long cachedAt = matchesCacheTime.get(leagueCode);
+        List<MatchDTO> cached = matchesCache.get(leagueCode);
+        if (cached != null && cachedAt != null && System.currentTimeMillis() - cachedAt < 300000) {
+            return cached;
         }
 
-        String redisKey =
-                "footballiq:matches:"
-                        + leagueCode;
+        String redisKey = "footballiq:matches:" + leagueCode;
+        Optional<List<MatchDTO>> redisMatches = redisCacheService.get(
+                redisKey,
+                new TypeReference<List<MatchDTO>>() {}
+        );
 
-        Optional<List<MatchDTO>> redisMatches =
-                redisCacheService.get(
-                        redisKey,
-                        new TypeReference<List<MatchDTO>>() {}
-                );
-
-        if(redisMatches.isPresent()) {
-
-            matchesCache.put(
-                    leagueCode,
-                    redisMatches.get()
-            );
-
-            matchesCacheTime.put(
-                    leagueCode,
-                    System.currentTimeMillis()
-            );
-
+        if (redisMatches.isPresent()) {
+            matchesCache.put(leagueCode, redisMatches.get());
+            matchesCacheTime.put(leagueCode, System.currentTimeMillis());
             return redisMatches.get();
         }
 
+        String body = footballApiClient.get("/competitions/" + leagueCode + "/matches");
+
         try {
+            List<MatchDTO> matchList = new ArrayList<>();
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(body);
+            JsonNode matches = root.path("matches");
 
-            String MATCH_URL =
-                    "https://api.football-data.org/v4/competitions/"
-                            + leagueCode +
-                            "/matches";
-
-            RestTemplate restTemplate =
-                    new RestTemplate();
-
-            HttpHeaders headers =
-                    new HttpHeaders();
-
-            headers.set("X-Auth-Token", apiKey);
-
-            HttpEntity<String> entity =
-                    new HttpEntity<>(headers);
-
-            ResponseEntity<String> response =
-                    restTemplate.exchange(
-                            MATCH_URL,
-                            HttpMethod.GET,
-                            entity,
-                            String.class
-                    );
-
-            List<MatchDTO> matchList =
-                    new ArrayList<>();
-
-            ObjectMapper mapper =
-                    new ObjectMapper();
-
-            JsonNode root =
-                    mapper.readTree(response.getBody());
-
-            JsonNode matches =
-                    root.path("matches");
-
-            if(matches.isEmpty()) {
+            if (matches.isEmpty()) {
                 return matchList;
             }
 
-            for(JsonNode match : matches) {
-
-                int matchId =
-                        match.path("id").asInt();
-
-                int homeTeamId =
-                        match.path("homeTeam")
-                                .path("id")
-                                .asInt();
-
-                int awayTeamId =
-                        match.path("awayTeam")
-                                .path("id")
-                                .asInt();
-
-                String homeTeam =
-                        match.path("homeTeam")
-                                .path("name")
-                                .asText();
-
-                String awayTeam =
-                        match.path("awayTeam")
-                                .path("name")
-                                .asText();
-
-                String date =
-                        match.path("utcDate")
-                                .asText();
-
-                String status =
-                        match.path("status")
-                                .asText();
-
-                if(!status.equals("TIMED")) {
+            for (JsonNode match : matches) {
+                String status = match.path("status").asText();
+                if (!status.equals("TIMED")) {
                     continue;
                 }
 
-                String homeLogo =
-                        match.path("homeTeam")
-                                .path("crest")
-                                .asText();
+                Integer homeScore = match.path("score").path("fullTime").path("home").isNull()
+                        ? null
+                        : match.path("score").path("fullTime").path("home").asInt();
 
-                String awayLogo =
-                        match.path("awayTeam")
-                                .path("crest")
-                                .asText();
+                Integer awayScore = match.path("score").path("fullTime").path("away").isNull()
+                        ? null
+                        : match.path("score").path("fullTime").path("away").asInt();
 
-                Integer homeScore =
-                        match.path("score")
-                                .path("fullTime")
-                                .path("home")
-                                .isNull()
-                                ? null
-                                : match.path("score")
-                                .path("fullTime")
-                                .path("home")
-                                .asInt();
-
-                Integer awayScore =
-                        match.path("score")
-                                .path("fullTime")
-                                .path("away")
-                                .isNull()
-                                ? null
-                                : match.path("score")
-                                .path("fullTime")
-                                .path("away")
-                                .asInt();
-
-                matchList.add(
-                        new MatchDTO(
-                                matchId,
-                                homeTeamId,
-                                awayTeamId,
-                                homeTeam,
-                                awayTeam,
-                                homeLogo,
-                                awayLogo,
-                                date,
-                                status,
-                                homeScore,
-                                awayScore
-                        )
-                );
+                matchList.add(new MatchDTO(
+                        match.path("id").asInt(),
+                        match.path("homeTeam").path("id").asInt(),
+                        match.path("awayTeam").path("id").asInt(),
+                        match.path("homeTeam").path("name").asText(),
+                        match.path("awayTeam").path("name").asText(),
+                        match.path("homeTeam").path("crest").asText(),
+                        match.path("awayTeam").path("crest").asText(),
+                        match.path("utcDate").asText(),
+                        status,
+                        homeScore,
+                        awayScore
+                ));
             }
 
-            matchesCache.put(
-                    leagueCode,
-                    matchList
-            );
-
-            matchesCacheTime.put(
-                    leagueCode,
-                    System.currentTimeMillis()
-            );
-
-            redisCacheService.set(
-                    redisKey,
-                    matchList
-            );
+            matchesCache.put(leagueCode, matchList);
+            matchesCacheTime.put(leagueCode, System.currentTimeMillis());
+            redisCacheService.set(redisKey, matchList, UPCOMING_MATCHES_REDIS_TTL);
 
             return matchList;
-
         } catch (Exception e) {
-
             System.out.println(e.getMessage());
-
             return new ArrayList<>();
         }
     }
 
     public List<TeamMatchDTO> getTeamPreviousMatches(int teamId) {
+        Long cachedAt = teamPreviousMatchesCacheTime.get(teamId);
+        List<TeamMatchDTO> cachedMatches = teamPreviousMatchesCache.get(teamId);
 
-        String redisKey =
-                "footballiq:team:"
-                        + teamId
-                        + ":previous-matches";
+        if (cachedMatches != null && cachedAt != null
+                && System.currentTimeMillis() - cachedAt < 300000) {
+            return cachedMatches;
+        }
 
-        Optional<List<TeamMatchDTO>> redisTeamMatches =
-                redisCacheService.get(
-                        redisKey,
-                        new TypeReference<List<TeamMatchDTO>>() {}
-                );
+        String redisKey = "footballiq:team:" + teamId + ":previous-matches";
+        Optional<List<TeamMatchDTO>> redisTeamMatches = redisCacheService.get(
+                redisKey,
+                new TypeReference<List<TeamMatchDTO>>() {}
+        );
 
-        if(redisTeamMatches.isPresent()) {
+        if (redisTeamMatches.isPresent()) {
+            teamPreviousMatchesCache.put(teamId, redisTeamMatches.get());
+            teamPreviousMatchesCacheTime.put(teamId, System.currentTimeMillis());
             return redisTeamMatches.get();
         }
 
-        String url =
-                "https://api.football-data.org/v4/teams/"
-                        + teamId
-                        + "/matches?status=FINISHED&limit=10";
-
-        RestTemplate restTemplate =
-                new RestTemplate();
-
-        HttpHeaders headers =
-                new HttpHeaders();
-
-        headers.set("X-Auth-Token", apiKey);
-
-        HttpEntity<String> entity =
-                new HttpEntity<>(headers);
-
-        ResponseEntity<String> response =
-                restTemplate.exchange(
-                        url,
-                        HttpMethod.GET,
-                        entity,
-                        String.class
-                );
-
-        List<TeamMatchDTO> matchesList =
-                new ArrayList<>();
+        String body = footballApiClient.get("/teams/" + teamId + "/matches?status=FINISHED&limit=10");
+        List<TeamMatchDTO> matchesList = new ArrayList<>();
 
         try {
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(body);
+            JsonNode matches = root.path("matches");
 
-            ObjectMapper mapper =
-                    new ObjectMapper();
-
-            JsonNode root =
-                    mapper.readTree(response.getBody());
-
-            JsonNode matches =
-                    root.path("matches");
-
-            for(JsonNode match : matches) {
-
-                matchesList.add(
-
-                        new TeamMatchDTO(
-
-                                match.path("id").asInt(),
-
-
-                                match.path("homeTeam")
-                                        .path("id")
-                                        .asInt(),
-
-                                match.path("awayTeam")
-                                        .path("id")
-                                        .asInt(),
-
-                                match.path("homeTeam")
-                                        .path("name")
-                                        .asText(),
-
-                                match.path("awayTeam")
-                                        .path("name")
-                                        .asText(),
-
-                                match.path("homeTeam")
-                                        .path("crest")
-                                        .asText(),
-
-                                match.path("awayTeam")
-                                        .path("crest")
-                                        .asText(),
-
-                                match.path("score")
-                                        .path("fullTime")
-                                        .path("home")
-                                        .asInt(),
-
-                                match.path("score")
-                                        .path("fullTime")
-                                        .path("away")
-                                        .asInt(),
-
-                                match.path("status")
-                                        .asText(),
-
-                                match.path("utcDate")
-                                        .asText()
-                        )
-                );
+            for (JsonNode match : matches) {
+                matchesList.add(new TeamMatchDTO(
+                        match.path("id").asInt(),
+                        match.path("homeTeam").path("id").asInt(),
+                        match.path("awayTeam").path("id").asInt(),
+                        match.path("homeTeam").path("name").asText(),
+                        match.path("awayTeam").path("name").asText(),
+                        match.path("homeTeam").path("crest").asText(),
+                        match.path("awayTeam").path("crest").asText(),
+                        match.path("score").path("fullTime").path("home").asInt(),
+                        match.path("score").path("fullTime").path("away").asInt(),
+                        match.path("status").asText(),
+                        match.path("utcDate").asText()
+                ));
             }
-
         } catch (Exception e) {
             e.printStackTrace();
         }
 
-        redisCacheService.set(
-                redisKey,
-                matchesList
-        );
+        if (!matchesList.isEmpty()) {
+            teamPreviousMatchesCache.put(teamId, matchesList);
+            teamPreviousMatchesCacheTime.put(teamId, System.currentTimeMillis());
+        }
 
+        redisCacheService.set(redisKey, matchesList);
         return matchesList;
     }
 
-    private final Map<String,
-            List<MatchDTO>>
-            finishedMatchesCache =
-            new HashMap<>();
-
-    private final Map<String,
-            Long>
-            finishedMatchesCacheTime =
-            new HashMap<>();
-
-    public List<MatchDTO> getFinishedMatches(
-            String leagueCode
-    ) {
-
-        if(finishedMatchesCache.containsKey(leagueCode)
-
-                &&
-
-                System.currentTimeMillis()
-                        -
-                        finishedMatchesCacheTime
-                                .get(leagueCode)
-                        < 300000) {
-
-            return finishedMatchesCache
-                    .get(leagueCode);
+    public List<MatchDTO> getFinishedMatches(String leagueCode) {
+        Long cachedAt = finishedMatchesCacheTime.get(leagueCode);
+        List<MatchDTO> cached = finishedMatchesCache.get(leagueCode);
+        if (cached != null && cachedAt != null && System.currentTimeMillis() - cachedAt < 300000) {
+            return cached;
         }
 
-        String redisKey =
-                "footballiq:results:"
-                        + leagueCode;
+        String redisKey = "footballiq:results:" + leagueCode;
+        Optional<List<MatchDTO>> redisResults = redisCacheService.get(
+                redisKey,
+                new TypeReference<List<MatchDTO>>() {}
+        );
 
-        Optional<List<MatchDTO>> redisResults =
-                redisCacheService.get(
-                        redisKey,
-                        new TypeReference<List<MatchDTO>>() {}
-                );
-
-        if(redisResults.isPresent()) {
-
-            finishedMatchesCache.put(
-                    leagueCode,
-                    redisResults.get()
-            );
-
-            finishedMatchesCacheTime.put(
-                    leagueCode,
-                    System.currentTimeMillis()
-            );
-
+        if (redisResults.isPresent()) {
+            finishedMatchesCache.put(leagueCode, redisResults.get());
+            finishedMatchesCacheTime.put(leagueCode, System.currentTimeMillis());
             return redisResults.get();
         }
 
-        String url =
-                "https://api.football-data.org/v4/competitions/"
-                        + leagueCode
-                        + "/matches?status=FINISHED";
-
-        RestTemplate restTemplate =
-                new RestTemplate();
-
-        HttpHeaders headers =
-                new HttpHeaders();
-
-        headers.set(
-                "X-Auth-Token",
-                apiKey
-        );
-
-        HttpEntity<String> entity =
-                new HttpEntity<>(headers);
-
-        ResponseEntity<String> response =
-                restTemplate.exchange(
-                        url,
-                        HttpMethod.GET,
-                        entity,
-                        String.class
-                );
-
-        List<MatchDTO> matchList =
-                new ArrayList<>();
+        String body = footballApiClient.get("/competitions/" + leagueCode + "/matches?status=FINISHED");
+        List<MatchDTO> matchList = new ArrayList<>();
 
         try {
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(body);
+            JsonNode matches = root.path("matches");
 
-            ObjectMapper mapper =
-                    new ObjectMapper();
+            for (JsonNode match : matches) {
+                Integer homeScore = match.path("score").path("fullTime").path("home").isNull()
+                        ? null
+                        : match.path("score").path("fullTime").path("home").asInt();
 
-            JsonNode root =
-                    mapper.readTree(
-                            response.getBody()
-                    );
+                Integer awayScore = match.path("score").path("fullTime").path("away").isNull()
+                        ? null
+                        : match.path("score").path("fullTime").path("away").asInt();
 
-            JsonNode matches =
-                    root.path("matches");
-
-            for(JsonNode match : matches) {
-
-                int matchId =
-                        match.path("id")
-                                .asInt();
-
-                int homeTeamId =
-                        match.path("homeTeam")
-                                .path("id")
-                                .asInt();
-
-                int awayTeamId =
-                        match.path("awayTeam")
-                                .path("id")
-                                .asInt();
-
-                String homeTeam =
-                        match.path("homeTeam")
-                                .path("name")
-                                .asText();
-
-                String awayTeam =
-                        match.path("awayTeam")
-                                .path("name")
-                                .asText();
-
-                String date =
-                        match.path("utcDate")
-                                .asText();
-
-                String status =
-                        match.path("status")
-                                .asText();
-
-                String homeLogo =
-                        match.path("homeTeam")
-                                .path("crest")
-                                .asText();
-
-                String awayLogo =
-                        match.path("awayTeam")
-                                .path("crest")
-                                .asText();
-
-                Integer homeScore =
-                        match.path("score")
-                                .path("fullTime")
-                                .path("home")
-                                .isNull()
-                                ? null
-                                : match.path("score")
-                                .path("fullTime")
-                                .path("home")
-                                .asInt();
-
-                Integer awayScore =
-                        match.path("score")
-                                .path("fullTime")
-                                .path("away")
-                                .isNull()
-                                ? null
-                                : match.path("score")
-                                .path("fullTime")
-                                .path("away")
-                                .asInt();
-
-                matchList.add(
-                        new MatchDTO(
-                                matchId,
-                                homeTeamId,
-                                awayTeamId,
-                                homeTeam,
-                                awayTeam,
-                                homeLogo,
-                                awayLogo,
-                                date,
-                                status,
-                                homeScore,
-                                awayScore
-                        )
-                );
+                matchList.add(new MatchDTO(
+                        match.path("id").asInt(),
+                        match.path("homeTeam").path("id").asInt(),
+                        match.path("awayTeam").path("id").asInt(),
+                        match.path("homeTeam").path("name").asText(),
+                        match.path("awayTeam").path("name").asText(),
+                        match.path("homeTeam").path("crest").asText(),
+                        match.path("awayTeam").path("crest").asText(),
+                        match.path("utcDate").asText(),
+                        match.path("status").asText(),
+                        homeScore,
+                        awayScore
+                ));
             }
-
-        } catch(Exception e) {
-
+        } catch (Exception e) {
             e.printStackTrace();
         }
 
         Collections.reverse(matchList);
-
-        if(matchList.size() > 15) {
-
-            matchList =
-                    matchList.subList(
-                            0,
-                            15
-                    );
+        if (matchList.size() > 15) {
+            matchList = matchList.subList(0, 15);
         }
 
-        finishedMatchesCache.put(
-                leagueCode,
-                matchList
-        );
-
-        finishedMatchesCacheTime.put(
-                leagueCode,
-                System.currentTimeMillis()
-        );
-
-        redisCacheService.set(
-                redisKey,
-                matchList
-        );
+        finishedMatchesCache.put(leagueCode, matchList);
+        finishedMatchesCacheTime.put(leagueCode, System.currentTimeMillis());
+        redisCacheService.set(redisKey, matchList);
 
         return matchList;
     }
 
-    private final Map<String,
-            List<TopScorerDTO>>
-            scorersCache =
-            new HashMap<>();
-
-    private final Map<String,
-            Long>
-            scorersCacheTime =
-            new HashMap<>();
-
-
     public List<TopScorerDTO> getTopScorers(String leagueCode) {
-
-
-
-        if(scorersCache.containsKey(leagueCode)
-
-                &&
-
-                System.currentTimeMillis()
-                        -
-                        scorersCacheTime
-                                .get(leagueCode)
-                        < 300000) {
-
-            List<TopScorerDTO>
-                    cachedScorers =
-                    scorersCache.get(
-                            leagueCode
-                    );
-
-            for(TopScorerDTO scorer
-                    : cachedScorers) {
-
-                searchService
-                        .registerPlayer(
-
-                                scorer.getPlayerId(),
-
-                                scorer.getPlayerName()
-                        );
+        Long cachedAt = scorersCacheTime.get(leagueCode);
+        List<TopScorerDTO> cached = scorersCache.get(leagueCode);
+        if (cached != null && cachedAt != null && System.currentTimeMillis() - cachedAt < 300000) {
+            for (TopScorerDTO scorer : cached) {
+                searchService.registerPlayer(scorer.getPlayerId(), scorer.getPlayerName());
             }
-
-            return cachedScorers;
+            return cached;
         }
 
-        String redisKey =
-                "footballiq:scorers:"
-                        + leagueCode;
-
-        Optional<List<TopScorerDTO>> redisScorers =
-                redisCacheService.get(
-                        redisKey,
-                        new TypeReference<List<TopScorerDTO>>() {}
-                );
-
-        if(redisScorers.isPresent()) {
-
-            List<TopScorerDTO>
-                    cachedScorers =
-                    redisScorers.get();
-
-            scorersCache.put(
-                    leagueCode,
-                    cachedScorers
-            );
-
-            scorersCacheTime.put(
-                    leagueCode,
-                    System.currentTimeMillis()
-            );
-
-            for(TopScorerDTO scorer
-                    : cachedScorers) {
-
-                searchService
-                        .registerPlayer(
-
-                                scorer.getPlayerId(),
-
-                                scorer.getPlayerName()
-                        );
-            }
-
-            return cachedScorers;
-        }
-
-        String url =
-                "https://api.football-data.org/v4/competitions/"
-                        + leagueCode
-                        + "/scorers";
-
-        RestTemplate restTemplate =
-                new RestTemplate();
-
-        HttpHeaders headers =
-                new HttpHeaders();
-
-        headers.set(
-                "X-Auth-Token",
-                apiKey
+        String redisKey = "footballiq:scorers:" + leagueCode;
+        Optional<List<TopScorerDTO>> redisScorers = redisCacheService.get(
+                redisKey,
+                new TypeReference<List<TopScorerDTO>>() {}
         );
 
-        HttpEntity<String> entity =
-                new HttpEntity<>(headers);
+        if (redisScorers.isPresent()) {
+            List<TopScorerDTO> cachedScorers = redisScorers.get();
+            scorersCache.put(leagueCode, cachedScorers);
+            scorersCacheTime.put(leagueCode, System.currentTimeMillis());
+            for (TopScorerDTO scorer : cachedScorers) {
+                searchService.registerPlayer(scorer.getPlayerId(), scorer.getPlayerName());
+            }
+            return cachedScorers;
+        }
 
-        ResponseEntity<String> response =
-                restTemplate.exchange(
-                        url,
-                        HttpMethod.GET,
-                        entity,
-                        String.class
-                );
-
-        List<TopScorerDTO> scorers =
-                new ArrayList<>();
+        String body = footballApiClient.get("/competitions/" + leagueCode + "/scorers");
+        List<TopScorerDTO> scorers = new ArrayList<>();
 
         try {
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(body);
+            JsonNode scorersNode = root.path("scorers");
 
-            ObjectMapper mapper =
-                    new ObjectMapper();
+            for (JsonNode scorer : scorersNode) {
+                scorers.add(new TopScorerDTO(
+                        scorer.path("player").path("id").asInt(),
+                        scorer.path("player").path("name").asText(),
+                        scorer.path("team").path("name").asText(),
+                        scorer.path("team").path("crest").asText(),
+                        scorer.path("goals").asInt()
+                ));
 
-            JsonNode root =
-                    mapper.readTree(
-                            response.getBody()
-                    );
-
-            JsonNode scorersNode =
-                    root.path("scorers");
-
-            for(JsonNode scorer
-                    : scorersNode) {
-
-                scorers.add(
-
-                        new TopScorerDTO(
-
-                                scorer.path("player")
-                                        .path("id")
-                                        .asInt(),
-
-                                scorer.path("player")
-                                        .path("name")
-                                        .asText(),
-
-                                scorer.path("team")
-                                        .path("name")
-                                        .asText(),
-
-                                scorer.path("team")
-                                        .path("crest")
-                                        .asText(),
-
-                                scorer.path("goals")
-                                        .asInt()
-                        )
-
+                searchService.registerPlayer(
+                        scorer.path("player").path("id").asInt(),
+                        scorer.path("player").path("name").asText()
                 );
-
-                searchService
-                        .registerPlayer(
-
-                                scorer
-                                        .path("player")
-                                        .path("id")
-                                        .asInt(),
-
-                                scorer
-                                        .path("player")
-                                        .path("name")
-                                        .asText()
-                        );
             }
-
-        } catch(Exception e) {
-
+        } catch (Exception e) {
             e.printStackTrace();
         }
 
-        scorersCache.put(
-                leagueCode,
-                scorers
-        );
-
-        scorersCacheTime.put(
-                leagueCode,
-                System.currentTimeMillis()
-        );
-
-        redisCacheService.set(
-                redisKey,
-                scorers
-        );
+        scorersCache.put(leagueCode, scorers);
+        scorersCacheTime.put(leagueCode, System.currentTimeMillis());
+        redisCacheService.set(redisKey, scorers);
 
         return scorers;
     }
