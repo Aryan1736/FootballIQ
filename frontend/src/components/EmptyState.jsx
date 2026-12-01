@@ -11,7 +11,7 @@ function EmptyState({ title, message, onRetry, actionLabel = "Retry" }) {
                 <button
                     type="button"
                     onClick={onRetry}
-                    className="mt-4 rounded-full border border-white/10 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-white transition hover:bg-white/10"
+                    className="mt-4 rounded-full border border-white/10 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-white transition duration-150 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/70"
                 >
                     {actionLabel}
                 </button>

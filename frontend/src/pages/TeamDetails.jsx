@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
     getCachedStandings,
     getCachedTeamDetails,
@@ -8,6 +8,7 @@ import {
     getTeamDetails,
     getTeamPreviousMatches
 } from "../services/footballService";
+import AppShell from "../components/AppShell";
 import EmptyState from "../components/EmptyState";
 import FavoriteButton from "../components/FavoriteButton";
 import TeamAnalytics from "../components/TeamAnalytics";
@@ -153,21 +154,26 @@ const TeamDetails = () => {
         }
     };
 
+    const handleLeagueChange = (nextLeague) => {
+        localStorage.setItem("league", nextLeague);
+        navigate("/");
+    };
+
     const currentRouteKey = `${id}:${leagueCode}`;
 
     return (
-        <div className="min-h-screen bg-[#050608] text-white">
-            <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        <AppShell league={leagueCode} setLeague={handleLeagueChange}>
+            <div>
                 <button
                     type="button"
                     onClick={() => navigate(-1)}
-                    className="mb-5 rounded-full bg-white/5 px-4 py-2 text-sm font-medium text-zinc-300 transition hover:bg-white/10 hover:text-white"
+                    className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#0E1114] px-4 py-2 text-sm font-medium text-zinc-300 transition duration-150 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/70"
                 >
-                    Back
+                    ← Back
                 </button>
 
                 {teamState.loading ? (
-                    <div className="h-52 animate-pulse rounded-3xl border border-white/10 bg-white/[0.04]" />
+                    <div className="h-52 animate-pulse rounded-3xl border border-white/10 bg-[#0E1114]" />
                 ) : teamState.error || !team ? (
                     <EmptyState
                         title="Team unavailable"
@@ -186,29 +192,31 @@ const TeamDetails = () => {
                         }
                     />
                 ) : (
-                    <section className="overflow-hidden rounded-3xl border border-white/10 bg-white/[0.04] shadow-2xl shadow-black/20">
+                    <section className="overflow-hidden rounded-3xl border border-white/10 bg-[#0E1114]">
                         <div className="grid gap-6 p-6 lg:grid-cols-[auto_1fr_auto] lg:items-center">
-                            <div className="grid h-32 w-32 place-items-center rounded-3xl bg-white/[0.06]">
+                            <div className="grid h-28 w-28 place-items-center rounded-2xl border border-white/[0.06] bg-[#090B0E] sm:h-32 sm:w-32">
                                 <img
                                     src={team.crest}
                                     alt=""
-                                    className="h-24 w-24 object-contain"
+                                    className="h-20 w-20 object-contain drop-shadow-[0_0_2px_rgba(255,255,255,0.35)] sm:h-24 sm:w-24"
                                 />
                             </div>
 
-                            <div>
-                                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-emerald-300">
+                            <div className="min-w-0">
+                                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">
                                     Club profile
                                 </p>
-                                <h1 className="mt-2 text-4xl font-black tracking-tight text-white sm:text-5xl">
+                                <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-5xl">
                                     {team.name}
                                 </h1>
-                                <p className="mt-3 max-w-2xl text-zinc-300">
-                                    {team.venue} {team.founded ? `since ${team.founded}` : ""}
-                                </p>
+                                {(team.venue || team.founded) && (
+                                    <p className="mt-2.5 max-w-2xl text-sm text-zinc-400 sm:text-base">
+                                        {team.venue || ""} {team.founded ? `· Est. ${team.founded}` : ""}
+                                    </p>
+                                )}
                             </div>
 
-                            <div className="space-y-3 lg:w-72">
+                            <div className="flex flex-col gap-3 lg:w-72">
                                 <FavoriteButton
                                     active={isFavorite}
                                     disabled={favoriteSaving}
@@ -217,15 +225,15 @@ const TeamDetails = () => {
                                 />
 
                                 <div className="grid grid-cols-2 gap-3">
-                                    <div className="rounded-2xl bg-zinc-950/50 p-4">
-                                        <p className="text-xs text-zinc-500">Coach</p>
-                                        <p className="mt-1 truncate font-bold text-white">
+                                    <div className="rounded-2xl border border-white/[0.06] bg-[#090B0E] p-3.5">
+                                        <p className="text-xs text-zinc-400">Coach</p>
+                                        <p className="mt-1 truncate text-sm font-bold text-white">
                                             {team.coach?.name || "N/A"}
                                         </p>
                                     </div>
-                                    <div className="rounded-2xl bg-zinc-950/50 p-4">
-                                        <p className="text-xs text-zinc-500">Colors</p>
-                                        <p className="mt-1 truncate font-bold text-white">
+                                    <div className="rounded-2xl border border-white/[0.06] bg-[#090B0E] p-3.5">
+                                        <p className="text-xs text-zinc-400">Colors</p>
+                                        <p className="mt-1 truncate text-sm font-bold text-white">
                                             {team.clubColors || "N/A"}
                                         </p>
                                     </div>
@@ -238,7 +246,7 @@ const TeamDetails = () => {
                 <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[1fr_0.9fr]">
                     <div className="space-y-6">
                         {teamState.loading || standingsState.loading ? (
-                            <div className="h-96 animate-pulse rounded-3xl border border-white/10 bg-white/[0.04]" />
+                            <div className="h-96 animate-pulse rounded-3xl border border-white/10 bg-[#0E1114]" />
                         ) : standingsState.error ? (
                             <EmptyState
                                 title="Analytics unavailable"
@@ -261,47 +269,51 @@ const TeamDetails = () => {
                         )}
 
                         {teamState.loading ? (
-                            <div className="h-96 animate-pulse rounded-3xl border border-white/10 bg-white/[0.04]" />
+                            <div className="h-96 animate-pulse rounded-3xl border border-white/10 bg-[#0E1114]" />
                         ) : team ? (
-                            <section className="rounded-3xl border border-white/10 bg-white/[0.04] p-5 shadow-2xl shadow-black/20">
-                                <div className="mb-5 flex items-center justify-between">
+                            <section className="rounded-3xl border border-white/10 bg-[#0E1114] p-5">
+                                <div className="mb-4 flex items-center justify-between">
                                     <div>
-                                        <p className="text-xs font-semibold uppercase tracking-[0.22em] text-emerald-300">
+                                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-400">
                                             Squad
                                         </p>
-                                        <h2 className="mt-1 text-2xl font-bold text-white">
+                                        <h2 className="mt-1 text-xl font-bold tracking-tight text-white">
                                             Players
                                         </h2>
                                     </div>
-                                    <span className="rounded-full bg-white/5 px-3 py-1 text-xs text-zinc-400">
+                                    <span className="tabular-nums rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-zinc-400">
                                         {team.squad?.length || 0}
                                     </span>
                                 </div>
 
                                 <div className="overflow-x-auto">
-                                    <table className="w-full min-w-[620px]">
+                                    <table className="w-full border-collapse">
                                         <thead>
-                                            <tr className="border-b border-white/10 text-xs uppercase tracking-[0.16em] text-zinc-500">
+                                            <tr className="border-b border-white/10 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-400">
                                                 <th className="py-3 text-left">Name</th>
                                                 <th className="py-3 text-left">Position</th>
-                                                <th className="py-3 text-left">Nationality</th>
+                                                <th className="hidden py-3 text-left sm:table-cell">Nationality</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             {(team.squad || []).map((player) => (
                                                 <tr
                                                     key={player.id}
-                                                    onClick={() => navigate(`/player/${player.id}`)}
-                                                    className="cursor-pointer border-b border-white/[0.06] transition last:border-0 hover:bg-white/[0.05]"
+                                                    className="border-b border-white/[0.06] transition duration-150 last:border-0 hover:bg-white/[0.04]"
                                                 >
-                                                    <td className="py-4 font-semibold text-white">
-                                                        {player.name}
+                                                    <td className="py-3.5 pr-3">
+                                                        <Link
+                                                            to={`/player/${player.id}`}
+                                                            className="font-semibold text-white transition duration-150 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/70"
+                                                        >
+                                                            {player.name}
+                                                        </Link>
                                                     </td>
-                                                    <td className="py-4 text-zinc-300">
+                                                    <td className="py-3.5 pr-3 text-sm text-zinc-300">
                                                         {player.position || "N/A"}
                                                     </td>
-                                                    <td className="py-4 text-zinc-400">
-                                                        {player.nationality}
+                                                    <td className="hidden py-3.5 text-sm text-zinc-400 sm:table-cell">
+                                                        {player.nationality || "N/A"}
                                                     </td>
                                                 </tr>
                                             ))}
@@ -315,8 +327,8 @@ const TeamDetails = () => {
                     <aside className="space-y-6">
                         {matchesState.loading ? (
                             <>
-                                <div className="h-40 animate-pulse rounded-3xl border border-white/10 bg-white/[0.04]" />
-                                <div className="h-96 animate-pulse rounded-3xl border border-white/10 bg-white/[0.04]" />
+                                <div className="h-40 animate-pulse rounded-3xl border border-white/10 bg-[#0E1114]" />
+                                <div className="h-96 animate-pulse rounded-3xl border border-white/10 bg-[#0E1114]" />
                             </>
                         ) : matchesState.error ? (
                             <EmptyState
@@ -339,25 +351,25 @@ const TeamDetails = () => {
                             <>
                                 <TeamForm matches={matches} teamId={teamId} />
 
-                                <section className="rounded-3xl border border-white/10 bg-white/[0.04] p-5 shadow-2xl shadow-black/20">
-                                    <p className="text-xs font-semibold uppercase tracking-[0.22em] text-emerald-300">
+                                <section className="rounded-3xl border border-white/10 bg-[#0E1114] p-5">
+                                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-400">
                                         Recent
                                     </p>
-                                    <h2 className="mt-1 text-2xl font-bold text-white">
+                                    <h2 className="mt-1 text-xl font-bold tracking-tight text-white">
                                         Recent Matches
                                     </h2>
 
-                                    <div className="mt-5 space-y-3">
+                                    <div className="mt-4 space-y-2.5">
                                         {[...matches].reverse().map((match) => (
                                             <article
                                                 key={match.matchId}
-                                                className="rounded-2xl border border-white/[0.06] bg-zinc-950/40 p-4"
+                                                className="rounded-2xl border border-white/[0.06] bg-[#090B0E] p-3.5"
                                             >
                                                 <div className="flex items-center justify-between gap-4">
                                                     <p className="min-w-0 truncate text-sm font-semibold text-white">
                                                         {match.homeTeam} vs {match.awayTeam}
                                                     </p>
-                                                    <p className="shrink-0 text-lg font-black text-white">
+                                                    <p className="shrink-0 tabular-nums text-base font-black text-white">
                                                         {match.homeScore}:{match.awayScore}
                                                     </p>
                                                 </div>
@@ -370,7 +382,7 @@ const TeamDetails = () => {
                     </aside>
                 </div>
             </div>
-        </div>
+        </AppShell>
     );
 };
 

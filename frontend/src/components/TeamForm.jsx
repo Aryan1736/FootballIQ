@@ -32,28 +32,28 @@ function TeamForm({ matches, teamId }) {
     };
 
     return (
-        <section className="rounded-3xl border border-white/10 bg-white/[0.04] p-5 shadow-2xl shadow-black/20">
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-emerald-300">
+        <section className="rounded-3xl border border-white/10 bg-[#0E1114] p-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-400">
                 Form
             </p>
-            <h2 className="mt-1 text-2xl font-bold text-white">Recent Form</h2>
+            <h2 className="mt-1 text-xl font-bold tracking-tight text-white">Recent Form</h2>
 
             {finishedMatches.length === 0 ? (
-                <div className="mt-5">
+                <div className="mt-4">
                     <EmptyState
                         title="No form data"
                         message="Recent finished matches will appear here when available."
                     />
                 </div>
             ) : (
-                <div className="mt-5 flex flex-wrap gap-3">
+                <div className="mt-4 flex flex-wrap gap-2.5">
                     {finishedMatches.map((match) => {
                         const result = getResult(match);
 
                         return (
                             <div
                                 key={match.matchId}
-                                className={`grid h-14 w-14 place-items-center rounded-2xl text-lg font-black ${getColor(result)}`}
+                                className={`grid h-12 w-12 place-items-center rounded-xl text-base font-black ${getColor(result)}`}
                                 title={`${match.homeTeam} ${match.homeScore}-${match.awayScore} ${match.awayTeam}`}
                             >
                                 {result}

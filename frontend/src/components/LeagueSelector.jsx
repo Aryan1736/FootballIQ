@@ -79,11 +79,13 @@ function LeagueSelector({ league, setLeague }) {
                 className="flex h-11 w-full items-center justify-between gap-2.5 rounded-full border border-white/10 bg-white/[0.06] px-3.5 text-sm font-semibold text-white transition hover:border-white/20 hover:bg-white/[0.09] focus:outline-none focus-visible:border-emerald-300 lg:w-auto"
             >
                 <span className="flex min-w-0 items-center gap-2.5">
-                    <img
-                        src={selectedLeague.logo}
-                        alt=""
-                        className="h-6 w-6 shrink-0 object-contain"
-                    />
+                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/90 p-1">
+                        <img
+                            src={selectedLeague.logo}
+                            alt=""
+                            className="h-full w-full object-contain"
+                        />
+                    </span>
                     <span className="truncate">{selectedLeague.name}</span>
                 </span>
                 <svg
@@ -106,7 +108,7 @@ function LeagueSelector({ league, setLeague }) {
                 <div
                     role="listbox"
                     aria-label="Leagues"
-                    className="absolute left-0 right-0 top-13 z-50 overflow-hidden rounded-2xl border border-white/10 bg-zinc-950/95 p-1.5 shadow-2xl shadow-black/50 backdrop-blur lg:left-auto lg:w-64"
+                    className="absolute left-0 right-0 top-13 z-50 overflow-hidden rounded-2xl border border-white/15 bg-[#111519] p-1.5 shadow-2xl shadow-black/70 lg:left-auto lg:w-64"
                 >
                     <div className="space-y-0.5">
                         {LEAGUES.map((item, index) => {
@@ -130,11 +132,11 @@ function LeagueSelector({ league, setLeague }) {
                                     }`}
                                 >
                                     <span className="flex min-w-0 items-center gap-3">
-                                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[0.05]">
+                                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/90 p-1">
                                             <img
                                                 src={item.logo}
                                                 alt=""
-                                                className="h-5 w-5 object-contain"
+                                                className="h-full w-full object-contain"
                                             />
                                         </span>
                                         <span className="min-w-0">
