@@ -1,8 +1,9 @@
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { searchEntities } from "../services/footballService";
-import { LEAGUES, getLeague } from "../lib/leagues";
+import { getLeague } from "../lib/leagues";
 import { useAuth } from "../context/useAuth";
+import LeagueSelector from "./LeagueSelector";
 
 const SEARCH_DEBOUNCE_MS = 350;
 
@@ -90,8 +91,12 @@ function Navbar({ league, setLeague }) {
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex items-center justify-between gap-4">
                     <Link to="/" className="flex items-center gap-3">
-                        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-emerald-400 text-lg font-black text-zinc-950">
-                            FQ
+                        <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-2xl border border-white/10 bg-white/[0.06]">
+                            <img
+                                src="/img.png"
+                                alt="FootballIQ"
+                                className="h-8 w-8 object-contain"
+                            />
                         </span>
                         <span>
                             <span className="block text-lg font-bold leading-none text-white">
@@ -176,24 +181,7 @@ function Navbar({ league, setLeague }) {
                         )}
                     </div>
 
-                    <label className="flex h-11 items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] px-3">
-                        <img
-                            src={selectedLeague.logo}
-                            alt=""
-                            className="h-6 w-6 object-contain"
-                        />
-                        <select
-                            value={league}
-                            onChange={(event) => setLeague(event.target.value)}
-                            className="bg-transparent text-sm font-semibold text-white outline-none"
-                        >
-                            {LEAGUES.map((item) => (
-                                <option key={item.code} value={item.code} className="bg-zinc-950">
-                                    {item.name}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
+                    <LeagueSelector league={league} setLeague={setLeague} />
 
                     {isAuthenticated ? (
                         <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] p-1 pl-4">
