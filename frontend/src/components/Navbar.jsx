@@ -95,7 +95,7 @@ function Navbar({ league, setLeague }) {
                             <img
                                 src="/img.png"
                                 alt="FootballIQ"
-                                className="h-8 w-8 object-contain"
+                                className="h-full w-full scale-[2.2] object-contain"
                             />
                         </span>
                         <span>
