@@ -50,24 +50,6 @@
 
 ---
 
-## Screenshots / Application Preview
-
-> [!NOTE]
-> No screenshots are currently committed to the repository. Add screenshots to a `docs/screenshots/` directory and link them below using relative paths.
-
-**Recommended views to capture:**
-1. **Main Dashboard (`/`)** — Desktop view showing the `My FootballIQ` card, KPI cards, standings preview, upcoming fixtures, top scorers, and latest results.
-2. **Team Profile & Analytics (`/team/57/PL`)** — Club header, Recharts W/D/L donut chart, `Recent Form` badges, and squad table.
-3. **Full Standings (`/standings`)** — Complete 20-club league table.
-4. **Matches View (`/matches`)** — Matchday-grouped cards with the `Upcoming` / `Results` toggle.
-5. **Live Search & Auth (`/login`, `/register`)** — Navbar search dropdown and authentication screen.
-
-<!-- Example once added:
-![FootballIQ Dashboard](docs/screenshots/dashboard.png)
--->
-
----
-
 ## Tech Stack
 
 | Category | Technologies |
@@ -379,15 +361,3 @@ Contributions are welcome! To contribute:
 3. **Commit** your changes (`git commit -m "Add your feature"`)
 4. **Push** to your branch (`git push origin feature/your-feature`)
 5. **Open** a Pull Request
-
----
-
-## License
-
-This project currently has **no declared license** (`LICENSE` file is not present in the repository).
-
----
-
-## Author
-
-**Aryan** — [@Aryan1736](https://github.com/Aryan1736)
